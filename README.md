@@ -34,16 +34,16 @@ The **AI Stress Detector** is a real-time computer vision and deep learning web 
 
 Rather than treating stress as a simple binary (yes/no), this system maps **7 human facial emotions** to a custom **weighted stress index heuristic**, giving users a precise percentage-based stress score.
 
-The application supports two modes:
-1. **Live Webcam Analysis** — Continuous real-time emotion detection from your camera.
-2. **Static Image Upload** — Upload any portrait photo for instant stress evaluation.
+The application supports two Render-safe modes:
+1. **Browser Webcam Analysis** - JavaScript captures frames in the user's browser and sends them to the backend API.
+2. **Image/Video Upload** - Upload a portrait photo or video for stress evaluation.
 
 ---
 
 ## Features
 
-- 🎥 **Real-Time Webcam Streaming** — Live frame-by-frame emotion processing via Flask multipart streaming.
-- 📸 **Photo Upload & Analysis** — Drag-and-drop or click-to-upload portrait analysis.
+- **Browser Webcam Frames** - Live frame-by-frame emotion processing without opening a webcam on the server.
+- **Image/Video Upload & Analysis** - Drag-and-drop or click-to-upload media analysis.
 - 📊 **Dynamic Dashboard** — Live stress gauges, trend charts (Chart.js), and emotion probability bars.
 - 🤖 **7-Emotion Recognition** — Detects: Angry, Disgust, Scared, Happy, Sad, Surprised, Neutral.
 - 🔒 **Thread-Safe Inference** — Mutex locks (`cascade_lock`, `model_lock`) prevent race conditions.
@@ -132,8 +132,8 @@ The application supports two modes:
 
 | Step | Action | Technology |
 |------|---------|------------|
-| **1. Upload** | User selects image via browser. JS bundles it in `FormData` and sends a background `fetch('/upload_image')` call — no page reload. | HTML5 File Input, JavaScript ES6, Fetch API |
-| **2. Receive & Standardize** | Flask receives file stream. OpenCV decodes it into a NumPy color matrix and resizes to max 500px width. | Flask, OpenCV (`cv2.imdecode`, `imutils.resize`) |
+| **1. Upload / Frame Capture** | User selects an image/video or the browser captures a webcam frame. JS sends `FormData` to `/upload_media` or `/analyze_frame` — no page reload. | HTML5 File Input, `getUserMedia`, JavaScript ES6, Fetch API |
+| **2. Receive & Standardize** | Flask receives the file stream. OpenCV decodes images directly or samples uploaded video frames, then resizes to max 500px width. | Flask, OpenCV (`cv2.imdecode`, `cv2.VideoCapture`, `imutils.resize`) |
 | **3. Face Detection** | Image is converted to grayscale. A thread-safe `cascade_lock` is acquired before Haar Cascade runs, returning bounding box `(x, y, w, h)`. | OpenCV Haar Cascade, `threading.Lock()` |
 | **4. Fallback Logic** | Bounding box is clipped to image boundaries. If no face found, the entire image is used as the face region. | Python bounds clipping (`max`/`min`) |
 | **5. Neural Inference** | Cropped face is resized to 64×64, normalized to [0.0, 1.0], reshaped to `(1, 64, 64, 1)`. A `model_lock` is acquired, then `.predict()` runs to produce 7 emotion probabilities. | TensorFlow, Keras, Mini-XCEPTION |
@@ -201,7 +201,7 @@ Stress_Detector/
 │
 ├── code/                          # 🚀 Core Application
 │   ├── app.py                     # Flask server — routes & API endpoints
-│   ├── test.py                    # VideoCamera class, AI inference logic
+│   ├── test.py                    # AI inference and image processing logic
 │   ├── fer.h5                     # Trained model weights (Keras HDF5)
 │   ├── fer.json                   # Model architecture (JSON)
 │   ├── _mini_XCEPTION.102-0.66.hdf5  # Alternate mini model checkpoint
@@ -225,7 +225,7 @@ Stress_Detector/
 
 ### Prerequisites
 - Python 3.8 or higher
-- A working webcam (for live mode)
+- A browser with camera permission for live mode
 - Git
 
 ### 1. Clone the Repository
@@ -281,11 +281,13 @@ http://127.0.0.1:5000
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/` | Renders the main dashboard UI |
-| `GET` | `/predict` | Starts the live webcam MJPEG stream |
+| `GET` | `/predict` | Disabled compatibility route; server webcam streaming is not used on Render |
 | `GET` | `/status` | Returns the latest stress info as JSON |
-| `POST` | `/upload_image` | Accepts an image file, returns stress analysis + annotated image as JSON |
+| `POST` | `/analyze_frame` | Accepts a browser-captured webcam frame and returns stress analysis + annotated image as JSON |
+| `POST` | `/upload_media` | Accepts an image or video file and returns stress analysis + annotated image as JSON |
+| `POST` | `/upload_image` | Backward-compatible alias for image uploads |
 
-### `/upload_image` Response Format
+### `/upload_media` Response Format
 ```json
 {
   "image": "data:image/jpeg;base64,<encoded_string>",
