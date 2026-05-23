@@ -15,6 +15,7 @@ except ImportError:
 
 app = Flask(__name__, template_folder='templates')
 CORS(app)
+app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
 ALLOWED_VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 
@@ -22,6 +23,25 @@ ALLOWED_VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 @app.route('/')
 def index():
     return render_template('index.html')
+
+@app.errorhandler(413)
+def too_large(_error):
+    return jsonify({'error': 'File too large. Upload an image or a video under 32 MB.'}), 413
+
+@app.errorhandler(404)
+def not_found(_error):
+    return jsonify({'error': 'Endpoint not found'}), 404
+
+@app.errorhandler(500)
+def server_error(_error):
+    return jsonify({'error': 'Internal server error. Check Render logs for details.'}), 500
+
+@app.route('/health')
+def health():
+    return jsonify({
+        'status': 'ok',
+        'model_loaded': test.emotion_classifier is not None
+    })
 
 @app.route('/predict')
 def predict():
@@ -112,6 +132,7 @@ def process_uploaded_video(file):
             summary['stress_label'] = 'Moderate Stress'
         else:
             summary['stress_label'] = 'Low Stress'
+        summary['message'] = f"Video analyzed from {len(infos)} sampled frame(s). {summary.get('message', '')}"
 
         test.latest_stress_info = summary
 

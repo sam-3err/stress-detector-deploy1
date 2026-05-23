@@ -1,1 +1,1 @@
-web: cd code && gunicorn app:app
+web: gunicorn code.app:app --workers 1 --threads 2 --timeout 120

@@ -191,6 +191,25 @@
             </div>
         </div>
 
+        <div style="margin-top: 1.5rem; width: 100%; max-width: 640px; background: rgba(0,0,0,0.25); padding: 1rem 1.25rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); box-sizing: border-box;">
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 0.9rem;">
+                <div>
+                    <div style="color: var(--text-secondary); font-size: 0.8rem;">Confidence</div>
+                    <strong id="valConfidence">0%</strong>
+                </div>
+                <div>
+                    <div style="color: var(--text-secondary); font-size: 0.8rem;">Faces</div>
+                    <strong id="valFaces">0</strong>
+                </div>
+                <div>
+                    <div style="color: var(--text-secondary); font-size: 0.8rem;">Status</div>
+                    <strong id="valFaceStatus">Waiting</strong>
+                </div>
+            </div>
+            <div id="analysisMessage" style="color: #d8f6ff; line-height: 1.45;">Waiting for analysis.</div>
+            <div id="analysisNote" style="margin-top: 0.6rem; color: var(--text-secondary); font-size: 0.85rem;"></div>
+        </div>
+
         <div style="margin-top: 2rem; width: 100%; max-width: 640px;">
             <h3 style="margin-bottom: 1rem; color: #a0eaff; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">Emotion Breakdown</h3>
             <div id="emotionBars" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
@@ -213,11 +232,17 @@
         let webcamStream = null;
         let liveTimer = null;
         let processingFrame = false;
+        let lastErrorMessage = '';
 
         function updateMetrics(info) {
             document.getElementById('valEmotion').innerText = info.emotion || 'N/A';
             document.getElementById('valStressPct').innerText = Math.round((info.stress_value || 0) * 100) + '%';
             document.getElementById('valLabel').innerText = info.stress_label || 'N/A';
+            document.getElementById('valConfidence').innerText = Math.round((info.confidence || 0) * 100) + '%';
+            document.getElementById('valFaces').innerText = info.face_count ?? 0;
+            document.getElementById('valFaceStatus').innerText = info.face_detected ? 'Detected' : 'Not detected';
+            document.getElementById('analysisMessage').innerText = info.message || 'Analysis complete.';
+            document.getElementById('analysisNote').innerText = info.analysis_note || '';
             
             const labelBadge = document.getElementById('badgeLabel');
             if(info.stress_label === 'High Stress') labelBadge.style.borderColor = 'rgba(255, 50, 50, 0.8)';
@@ -303,11 +328,42 @@
             if (isUploaded) return;
             try {
                 const res = await fetch(apiUrl('/status'));
-                const data = await res.json();
+                const data = await readJsonResponse(res);
                 updateMetrics(data);
             } catch (err) {
                 console.error(err);
             }
+        }
+
+        async function readJsonResponse(res) {
+            const text = await res.text();
+            let data = {};
+
+            if (text) {
+                try {
+                    data = JSON.parse(text);
+                } catch (_err) {
+                    data = { error: text.slice(0, 180) };
+                }
+            }
+
+            if (!res.ok) {
+                throw new Error(data.error || `Backend request failed with ${res.status}`);
+            }
+
+            return data;
+        }
+
+        function showBackendError(err) {
+            const message = err.message || 'Backend analysis failed.';
+            if (message === lastErrorMessage) return;
+            lastErrorMessage = message;
+
+            document.getElementById('valEmotion').innerText = 'Error';
+            document.getElementById('valStressPct').innerText = '0%';
+            document.getElementById('valLabel').innerText = 'Retrying';
+            document.getElementById('analysisMessage').innerText = message;
+            document.getElementById('analysisNote').innerText = 'If this persists on Render, check service logs for the Python traceback.';
         }
 
         function drawResponseImage(data) {
@@ -337,9 +393,11 @@
 
             processingFrame = true;
             const frameCanvas = document.createElement('canvas');
-            frameCanvas.width = video.videoWidth;
-            frameCanvas.height = video.videoHeight;
-            frameCanvas.getContext('2d').drawImage(video, 0, 0);
+            const targetWidth = 500;
+            const scale = targetWidth / video.videoWidth;
+            frameCanvas.width = targetWidth;
+            frameCanvas.height = Math.round(video.videoHeight * scale);
+            frameCanvas.getContext('2d').drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
 
             frameCanvas.toBlob(async (blob) => {
                 try {
@@ -347,17 +405,19 @@
                     formData.append('media', blob, 'webcam-frame.jpg');
 
                     const res = await fetch(apiUrl('/analyze_frame'), { method: 'POST', body: formData });
-                    const data = await res.json();
+                    const data = await readJsonResponse(res);
                     if (!data.error) {
+                        lastErrorMessage = '';
                         drawResponseImage(data);
                         updateMetrics(data.info);
                     }
                 } catch (err) {
                     console.error(err);
+                    showBackendError(err);
                 } finally {
                     processingFrame = false;
                 }
-            }, 'image/jpeg', 0.85);
+            }, 'image/jpeg', 0.75);
         }
 
         async function startCamera() {
@@ -376,7 +436,7 @@
             placeholder.style.display = 'none';
             canvas.style.display = 'none';
             video.style.display = 'block';
-            liveTimer = setInterval(sendLiveFrame, 1000);
+            liveTimer = setInterval(sendLiveFrame, 1800);
             sendLiveFrame();
         }
 
@@ -431,7 +491,7 @@
             
             try {
                 const res = await fetch(apiUrl('/upload_media'), { method: 'POST', body: formData });
-                const data = await res.json();
+                const data = await readJsonResponse(res);
                 
                 if(data.error) {
                     alert(data.error);
