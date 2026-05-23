@@ -1,12 +1,17 @@
 from flask import Flask, render_template, jsonify, request
 from flask_cors import CORS
-from test import process_image_array
-import test
 import cv2
 import numpy as np
 import base64
 import os
 import tempfile
+
+try:
+    from . import test
+    from .test import process_image_array
+except ImportError:
+    import test
+    from test import process_image_array
 
 app = Flask(__name__, template_folder='templates')
 CORS(app)
